@@ -70,7 +70,8 @@ async function bootstrap() {
     standardHeaders: true,
     legacyHeaders: false,
     skipSuccessfulRequests: true,
-    keyGenerator: (req) => ipKeyGenerator(req.ip),
+    keyGenerator: (req) =>
+      ipKeyGenerator(req.ip || req.socket.remoteAddress || 'unknown'),
   });
   app.use('/auth/login', authLimiter);
   app.use('/auth/register', authLimiter);
