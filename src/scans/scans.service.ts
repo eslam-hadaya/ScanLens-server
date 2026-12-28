@@ -98,13 +98,17 @@ export class ScansService {
     const now = new Date();
     const WINDOW_MS = 24 * 60 * 60 * 1000;
 
-    const lastLog = await this.prisma.usageLog.findFirst({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
+    const oldestActiveLog = await this.prisma.usageLog.findFirst({
+      where: {
+        userId,
+        action: { in: ['SCAN', 'DEEP_SCAN'] },
+        createdAt: { gte: new Date(now.getTime() - WINDOW_MS) },
+      },
+      orderBy: { createdAt: 'asc' },
       select: { createdAt: true },
     });
 
-    if (!lastLog) {
+    if (!oldestActiveLog) {
       const windowEnd = new Date(now.getTime() + WINDOW_MS);
       return {
         windowStart: now,
@@ -114,26 +118,8 @@ export class ScansService {
       };
     }
 
-    const lastLogTime = lastLog.createdAt.getTime();
-    const nowMs = now.getTime();
-    const elapsed = nowMs - lastLogTime;
-    const windowsPassed = Math.floor(elapsed / WINDOW_MS);
-
-    const windowStartMs = lastLogTime + windowsPassed * WINDOW_MS;
-    const windowEndMs = windowStartMs + WINDOW_MS;
-
-    if (nowMs >= windowEndMs) {
-      const newWindowEnd = new Date(nowMs + WINDOW_MS);
-      return {
-        windowStart: now,
-        windowEnd: newWindowEnd,
-        scansToday: 0,
-        deepScansToday: 0,
-      };
-    }
-
-    const windowStart = new Date(windowStartMs);
-    const windowEnd = new Date(windowEndMs);
+    const windowStart = oldestActiveLog.createdAt;
+    const windowEnd = new Date(windowStart.getTime() + WINDOW_MS);
 
     const scansToday = await this.prisma.usageLog.count({
       where: {
@@ -643,6 +629,7 @@ export class ScansService {
       let comparison: any = null;
       let storageSkipped = false;
       let storageInfo: any = null;
+      let usageLogged = false;
 
       if (userId) {
         try {
@@ -733,6 +720,7 @@ export class ScansService {
                 },
               },
             });
+            usageLogged = true;
           }
         } catch (dbError: any) {
           this.logger.warn(
@@ -740,6 +728,10 @@ export class ScansService {
           );
         }
       }
+
+      const updatedUsage = usageLogged && userId
+        ? await this.getUsageWindow(userId)
+        : null;
 
       // ✅ النتيجة النهائية
       const result = {
@@ -762,10 +754,25 @@ export class ScansService {
         isGuest: capability.isGuest,
         // ✅ معلومات الاستخدام والنافذة
         dailyUsage: {
-          scansToday: capability.todayScans || 0,
-          remainingScans: capability.remainingScans,
-          deepScansToday: capability.todayDeepScans || 0,
-          remainingDeepScans: capability.remainingDeepScans,
+          scansToday: updatedUsage?.scansToday ?? capability.todayScans ?? 0,
+          remainingScans: updatedUsage
+            ? Math.max(
+                0,
+                (capability.limits?.scansPerDay ?? 0) -
+                  updatedUsage.scansToday,
+              )
+            : capability.remainingScans,
+          deepScansToday:
+            updatedUsage?.deepScansToday ?? capability.todayDeepScans ?? 0,
+          remainingDeepScans: updatedUsage
+            ? capability.limits?.deepScanLimit === Infinity
+              ? 999
+              : Math.max(
+                  0,
+                  (capability.limits?.deepScanLimit ?? 0) -
+                    updatedUsage.deepScansToday,
+                )
+            : capability.remainingDeepScans,
           deepScanLimit:
             capability.limits?.deepScanLimit === Infinity
               ? null
@@ -773,7 +780,7 @@ export class ScansService {
           scansPerDay: capability.limits?.scansPerDay,
           unlimitedScans: capability.limits?.unlimitedScans || false,
           windowEnd: capability.windowEnd
-            ? capability.windowEnd.toISOString()
+            ? (updatedUsage?.windowEnd ?? capability.windowEnd).toISOString()
             : null,
         },
         // ✅ معلومات التخزين

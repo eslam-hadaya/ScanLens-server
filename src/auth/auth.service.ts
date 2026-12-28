@@ -17,6 +17,8 @@ import { LoginDto } from './dto/login.dto';
 
 @Injectable()
 export class AuthService {
+  private readonly testAccountEmail = 'eslamhadaya9@gmail.com';
+
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
@@ -114,9 +116,8 @@ export class AuthService {
     console.log('📧 [DEBUG] Login - Sending OTP to:', user.email);
     await this.mailService.sendVerificationOtp(user.email, otp);
 
-    // ✅ إرجاع OTP فقط في حالة الأدمن
-    const isAdmin =
-      user.role === 'admin' || user.email === 'hdayaaslam34@gmail.com';
+    // إظهار OTP على واجهة الاختبار لحساب التجربة المحدد فقط.
+    const isTestAccount = user.email === this.testAccountEmail;
 
     const response: any = {
       requiresVerification: true,
@@ -124,9 +125,9 @@ export class AuthService {
       message: 'تم إرسال رمز التحقق إلى بريدك الإلكتروني.',
     };
 
-    if (isAdmin) {
+    if (isTestAccount) {
       response.devOtp = otp;
-      console.log('🔑 [ADMIN OTP]:', otp);
+      console.log('🔑 [TEST ACCOUNT OTP]:', otp);
     }
 
     return response;
@@ -160,17 +161,16 @@ export class AuthService {
     console.log('📧 [DEBUG] Resend - Sending OTP to:', user.email);
     await this.mailService.sendVerificationOtp(user.email, otp);
 
-    // ✅ إرجاع OTP فقط في حالة الأدمن
-    const isAdmin =
-      user.role === 'admin' || user.email === 'hdayaaslam34@gmail.com';
+    // إظهار OTP على واجهة الاختبار لحساب التجربة المحدد فقط.
+    const isTestAccount = user.email === this.testAccountEmail;
 
     const response: any = {
       message: 'A new verification code has been sent to your email.',
     };
 
-    if (isAdmin) {
+    if (isTestAccount) {
       response.devOtp = otp;
-      console.log('🔑 [NEW ADMIN OTP]:', otp);
+      console.log('🔑 [NEW TEST ACCOUNT OTP]:', otp);
     }
 
     return response;
